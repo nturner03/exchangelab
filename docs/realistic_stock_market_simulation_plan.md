@@ -1,12 +1,12 @@
 # Realistic Stock Market Simulation — High-Level Project Plan
 
-This is the broad simulation vision for ExchangeLab. For implementation, start with:
+This is the broad simulation vision for ExchangeLab. For the current implementation, start with:
 
-1. [Implementation Handoff](implementation_handoff.md)
-2. [WebUI-First Requirements](webui_first_requirements.md)
-3. [Personal Prototype Scope](personal_prototype_scope.md)
+1. [Documentation Overview](README.md)
+2. [Architecture](architecture.md)
+3. [Implementation Status](implementation_status.md)
 
-Those documents define the MVP and should take priority when this file describes a larger or more ambitious future system.
+Those documents describe the codebase as it exists now. This file remains the long-term plan and may describe larger or more ambitious future systems.
 
 ## 1. Project Overview
 

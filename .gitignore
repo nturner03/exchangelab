@@ -46,6 +46,12 @@ Thumbs.db
 /data/
 /credentials/*.json
 
+# Frontend
+frontend/dist/
+frontend/node_modules/
+frontend/.vite/
+frontend/*.tsbuildinfo
+
 # Assistant Files
 AGENTS.md
 AGENTS-*.md

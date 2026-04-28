@@ -1,28 +1,41 @@
 # ExchangeLab Documentation
 
-Start here before implementing ExchangeLab.
+ExchangeLab is a local WebUI-first synthetic stock market simulation prototype. The current implementation includes a FastAPI backend, a React/Vite frontend, an in-process simulation runner, and local JSONL run storage under `data/runs/`.
 
-ExchangeLab is a personal-scale stock market simulation prototype. The main user entry point should be the WebUI: users should create simulation runs, pause and resume them, stop them, inspect live state, and review saved past runs from the browser. CLI scripts may exist for development and tests, but they should not become the primary product workflow.
+The browser is the primary product surface. CLI scripts exist to start development servers, run tests, and benchmark the simulation, but users create, control, inspect, and revisit runs through the WebUI.
 
-## Recommended Reading Order
+## Current Documentation
 
-1. [Implementation Handoff](implementation_handoff.md) - concrete MVP build plan for the next Codex agent.
-2. [WebUI-First Requirements](webui_first_requirements.md) - required browser workflows, API surface, and live inspection behavior.
-3. [Personal Prototype Scope](personal_prototype_scope.md) - what to build now and what to defer.
-4. [Realistic Stock Market Simulation Plan](realistic_stock_market_simulation_plan.md) - broader long-term simulation vision and model ideas.
+Read these docs in this order:
 
-## Current Repository State
+1. [Development](development.md) - install, run, test, and benchmark the project.
+2. [Architecture](architecture.md) - current repository shape and runtime responsibilities.
+3. [API](api.md) - REST and WebSocket contracts exposed by the backend.
+4. [Simulation](simulation.md) - implemented market, sector, stock, event, and regime behavior.
+5. [Storage](storage.md) - local run persistence format and limitations.
+6. [WebUI](webui.md) - implemented browser workflows and screen behavior.
+7. [Implementation Status](implementation_status.md) - what is implemented and what remains from the overall plan.
+8. [Realistic Stock Market Simulation Plan](realistic_stock_market_simulation_plan.md) - long-term project plan and future feature vision.
 
-At the time these docs were written, the repository contains documentation only. There is no application code, package configuration, test suite, backend entrypoint, or frontend entrypoint yet.
+## Implemented Vertical Slice
 
-## Implementation North Star
+The current app supports:
 
-Build the smallest cohesive vertical slice:
+- Creating simulation runs from the WebUI.
+- Pausing, resuming, stopping, stepping, and changing speed for active runs.
+- Streaming lightweight live snapshots over WebSocket.
+- Persisting run metadata, market history, sector history, stock history, events, regimes, and summary metrics locally.
+- Inspecting saved runs through REST-backed analysis views.
+- Deterministic seeded simulation for repeatable engine behavior.
+- Basic event generation and decayed event effects.
+- Basic Markov regime switching at day boundaries.
 
-- A FastAPI backend that owns simulation runs.
-- A React WebUI that is the main control and inspection surface.
-- A deterministic simulation engine that can run, pause, resume, stop, and persist history.
-- A WebSocket stream that publishes lightweight snapshots for smooth live charts.
-- Saved-run analysis views that load persisted history and summary metrics independently from live spectating.
+## Current Boundaries
 
-Prefer simple local-process architecture until the prototype proves it needs more. Avoid queues, distributed workers, auth, multi-user tenancy, cloud deployment, and enterprise observability in the first implementation.
+ExchangeLab remains a personal-scale prototype:
+
+- One local backend process owns active runs.
+- There is no auth, account system, worker queue, cloud deployment, or external market data integration.
+- Time-series storage is JSONL, not SQLite or Parquet.
+- Saved-run history reads are simple file scans with lightweight filtering and stride-based downsampling.
+- The frontend has no automated test suite yet.
