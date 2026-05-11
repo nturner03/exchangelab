@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -12,6 +13,7 @@ from exchangelab.simulation.models import (
     RunMetadata,
     RunStatus,
     Speed,
+    StorageMode,
 )
 
 SPEED_INTERVAL_SECONDS = {
@@ -27,6 +29,8 @@ SPEED_STEPS_PER_TICK = {
     Speed.HUNDRED_X: 3,
     Speed.MAX: 50,
 }
+
+FULL_MINUTE_MAX_DAYS = 2_520
 
 
 @dataclass
@@ -50,6 +54,16 @@ class RunManager:
         engine = SimulationEngine(run_id, config)
         now = datetime.now(timezone.utc)
         status = RunStatus.PAUSED if config.start_paused else RunStatus.RUNNING
+        storage_mode = (
+            StorageMode.FULL_MINUTE
+            if config.simulated_days <= FULL_MINUTE_MAX_DAYS
+            else StorageMode.EXTREME_LONG
+        )
+        available_intervals = (
+            ["minute", "hour", "day"]
+            if storage_mode == StorageMode.FULL_MINUTE
+            else ["hour", "day"]
+        )
         metadata = RunMetadata(
             run_id=run_id,
             config=config,
@@ -58,6 +72,9 @@ class RunManager:
             updated_at=now,
             minute_index=0,
             total_minutes=engine.total_minutes,
+            storage_mode=storage_mode,
+            available_intervals=available_intervals,
+            minute_stock_history=storage_mode == StorageMode.FULL_MINUTE,
         )
         self.store.create_run(metadata, engine.regime_segments)
         active = ActiveRun(metadata=metadata, engine=engine, lock=asyncio.Lock())
@@ -154,24 +171,41 @@ class RunManager:
             )
         return self._terminal_snapshots.get(run_id)
 
+    async def delete_run(self, run_id: str) -> None:
+        active = self._active.get(run_id)
+        if active is not None:
+            if active.lock is None:
+                active.lock = asyncio.Lock()
+            async with active.lock:
+                active.metadata = self._update_metadata(active.metadata, status=RunStatus.STOPPING)
+                self.store.write_metadata(active.metadata)
+                if active.task is not None and not active.task.done():
+                    active.task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await active.task
+                active.engine.set_snapshot_status(RunStatus.STOPPED, active.metadata.config.speed)
+                self._terminal_snapshots.pop(run_id, None)
+                self._active.pop(run_id, None)
+        elif not (self.store.runs_dir / run_id / "metadata.json").exists():
+            raise FileNotFoundError(run_id)
+        self._terminal_snapshots.pop(run_id, None)
+        self.store.delete_run(run_id)
+
     async def _run_loop(self, run_id: str) -> None:
         active = self._require_active(run_id)
         try:
             while active.metadata.status == RunStatus.RUNNING and not active.engine.is_complete:
                 steps = SPEED_STEPS_PER_TICK[active.metadata.config.speed]
                 async with active.lock:
+                    step_batch = []
                     for _ in range(steps):
                         if active.metadata.status != RunStatus.RUNNING or active.engine.is_complete:
                             break
                         step = active.engine.step(RunStatus.RUNNING, active.metadata.config.speed)
-                        self.store.append_step(
-                            run_id,
-                            step.market,
-                            step.sectors,
-                            step.stocks,
-                            step.events,
-                            step.regimes,
+                        step_batch.append(
+                            (step.market, step.sectors, step.stocks, step.events, step.regimes)
                         )
+                    self.store.append_steps(run_id, step_batch)
                     status = RunStatus.COMPLETED if active.engine.is_complete else RunStatus.RUNNING
                     active.metadata = self._update_metadata(
                         active.metadata,

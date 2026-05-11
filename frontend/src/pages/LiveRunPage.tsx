@@ -142,6 +142,7 @@ export function LiveRunPage({ runId, onBack, onAnalysis }: LiveRunPageProps) {
       <section className="snapshot-strip">
         <Metric label="Sim time" value={snapshot?.sim_time ? new Date(snapshot.sim_time).toLocaleString() : "pending"} />
         <Metric label="Minute" value={`${snapshot?.minute_index ?? run.minute_index} / ${run.total_minutes}`} />
+        <Metric label="Day" value={`${(snapshot?.day_index ?? Math.floor(run.minute_index / 390)) + 1} / ${run.config.simulated_days}`} />
         <Metric label="Regime" value={snapshot?.regime ?? run.config.starting_regime} />
         <Metric label="Index" value={snapshot?.market ? snapshot.market.index.toFixed(2) : "100.00"} />
         <Metric label="Volatility" value={snapshot?.market ? `${(snapshot.market.volatility * 100).toFixed(2)}%` : "0.00%"} />

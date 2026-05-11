@@ -43,13 +43,15 @@ This page compares the current codebase to the long-term vision in [Realistic St
 ### Persistence and analysis
 
 - Local run directories under `data/runs/`.
-- Persisted metadata, market history, sector history, stock history, events, regimes, and summary.
+- SQLite-backed persisted metadata, market history, sector history, stock history, events, regimes, aggregate intervals, replay frames, and summary.
+- Full-minute storage through 2,520 trading days and Extreme Long Mode aggregate stock history above that horizon.
+- Run deletion from the WebUI and REST API.
 - Summary metrics: final index, total return, high, low, total volume, stock count, best symbol, worst symbol, event count, and regime change count.
 - Historical range, interval, and limit parameters for market, sector, and stock history endpoints.
 
 ### Tests and tools
 
-- Backend tests for seeded repeatability, positive prices, snapshot shape, lifecycle behavior, run completion, event behavior, regime transitions, and JSONL persistence.
+- Backend tests for seeded repeatability, positive prices, snapshot shape, lifecycle behavior, run completion, event behavior, regime transitions, and SQLite persistence.
 - Simulation benchmark script.
 - Backend and frontend development scripts.
 
@@ -65,13 +67,9 @@ This page compares the current codebase to the long-term vision in [Realistic St
 
 ### Storage and scale
 
-- SQLite run metadata.
 - Parquet time-series storage.
 - Compressed or partitioned stock history.
-- Query pushdown for stock history.
-- Run deletion from the WebUI.
 - Format migrations.
-- Multi-year storage mode or extreme-long-run mode.
 
 ### Market realism
 

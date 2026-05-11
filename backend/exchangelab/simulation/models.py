@@ -23,6 +23,11 @@ class Speed(StrEnum):
     MAX = "max"
 
 
+class StorageMode(StrEnum):
+    FULL_MINUTE = "full_minute"
+    EXTREME_LONG = "extreme_long"
+
+
 class RegimeName(StrEnum):
     NORMAL = "normal"
     BOOM = "boom"
@@ -60,7 +65,7 @@ class RunConfig(BaseModel):
     name: str = Field(default="Untitled run", min_length=1, max_length=80)
     seed: int = 7
     stock_count: int = Field(default=40, ge=5, le=200)
-    simulated_days: int = Field(default=5, ge=1, le=252)
+    simulated_days: int = Field(default=5, ge=1, le=25_200)
     starting_regime: RegimeName = RegimeName.NORMAL
     speed: Speed = Speed.TEN_X
     events_enabled: bool = True
@@ -167,7 +172,10 @@ class RunMetadata(BaseModel):
     completed_at: datetime | None = None
     minute_index: int = 0
     total_minutes: int
-    summary: dict[str, float | int | str] | None = None
+    storage_mode: StorageMode = StorageMode.FULL_MINUTE
+    available_intervals: list[str] = Field(default_factory=lambda: ["minute"])
+    minute_stock_history: bool = True
+    summary: dict[str, float | int | str | bool | None] | None = None
 
 
 class RunSummary(BaseModel):
@@ -185,3 +193,4 @@ class RunSummary(BaseModel):
     worst_symbol: str | None = None
     event_count: int = 0
     regime_change_count: int = 0
+    storage_mode: StorageMode = StorageMode.FULL_MINUTE

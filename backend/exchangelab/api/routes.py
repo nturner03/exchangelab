@@ -4,7 +4,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, HTTPException, Query
 
-from exchangelab.api.schemas import SpeedUpdate
+from exchangelab.api.schemas import HistoryCapabilities, SpeedUpdate
 from exchangelab.runs.manager import manager
 from exchangelab.simulation.models import (
     EventKind,
@@ -19,6 +19,9 @@ from exchangelab.simulation.models import (
 )
 
 router = APIRouter()
+
+HISTORY_INTERVALS = {"minute", "5m", "hour", "day"}
+AGGREGATE_INTERVALS = {"hour", "day"}
 
 
 @router.post("/runs", response_model=RunMetadata)
@@ -35,6 +38,22 @@ async def list_runs() -> list[RunMetadata]:
 async def get_run(run_id: str) -> RunMetadata:
     try:
         return manager.get_run(run_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Run not found") from exc
+
+
+@router.delete("/runs/{run_id}", status_code=204)
+async def delete_run(run_id: str) -> None:
+    try:
+        await manager.delete_run(run_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Run not found") from exc
+
+
+@router.get("/runs/{run_id}/history-capabilities", response_model=HistoryCapabilities)
+async def get_history_capabilities(run_id: str) -> dict:
+    try:
+        return manager.store.read_history_capabilities(run_id)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Run not found") from exc
 
@@ -105,7 +124,18 @@ async def get_market_history(
     interval: str = "minute",
     limit: int | None = Query(default=None, ge=1, le=5000),
 ) -> list[dict]:
-    return _filter_history(manager.store.read_jsonl(run_id, "market.jsonl"), from_time, to_time, interval, limit)
+    _validate_interval(interval)
+    try:
+        manager.get_run(run_id)
+        return manager.store.read_market_history(
+            run_id,
+            interval=interval,
+            from_time=_history_time(from_time),
+            to_time=_history_time(to_time),
+            limit=limit,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Run not found") from exc
 
 
 @router.get("/runs/{run_id}/sector-history")
@@ -116,12 +146,27 @@ async def get_sector_history(
     interval: str = "minute",
     limit: int | None = Query(default=None, ge=1, le=10000),
 ) -> list[dict]:
-    return _filter_history(manager.store.read_jsonl(run_id, "sectors.jsonl"), from_time, to_time, interval, limit)
+    _validate_interval(interval)
+    try:
+        manager.get_run(run_id)
+        return manager.store.read_sector_history(
+            run_id,
+            interval=interval,
+            from_time=_history_time(from_time),
+            to_time=_history_time(to_time),
+            limit=limit,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Run not found") from exc
 
 
 @router.get("/runs/{run_id}/stocks")
 async def get_stocks(run_id: str) -> list[str]:
-    return manager.store.list_stock_symbols(run_id)
+    try:
+        manager.get_run(run_id)
+        return manager.store.list_stock_symbols(run_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Run not found") from exc
 
 
 @router.get("/runs/{run_id}/stocks/{symbol}/history")
@@ -133,8 +178,29 @@ async def get_stock_history(
     interval: str = "minute",
     limit: int | None = Query(default=None, ge=1, le=5000),
 ) -> list[dict]:
-    rows = [row for row in manager.store.read_jsonl(run_id, "stocks.jsonl") if row["symbol"] == symbol]
-    return _filter_history(rows, from_time, to_time, interval, limit)
+    _validate_interval(interval)
+    try:
+        metadata = manager.get_run(run_id)
+        if interval not in AGGREGATE_INTERVALS and not metadata.minute_stock_history:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "stock_minute_history_unavailable",
+                    "message": "Stock minute history is unavailable for this run. Use interval=hour or interval=day.",
+                    "storage_mode": metadata.storage_mode.value,
+                    "available_intervals": ["hour", "day"],
+                },
+            )
+        return manager.store.read_stock_history(
+            run_id,
+            symbol,
+            interval=interval,
+            from_time=_history_time(from_time),
+            to_time=_history_time(to_time),
+            limit=limit,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Run not found") from exc
 
 
 @router.get("/runs/{run_id}/events", response_model=list[SimulationEvent])
@@ -147,42 +213,64 @@ async def get_events(
     from_minute: int | None = Query(default=None, alias="from"),
     to_minute: int | None = Query(default=None, alias="to"),
 ) -> list[dict]:
-    rows = manager.store.read_jsonl(run_id, "events.jsonl")
-    if target_type is not None:
-        rows = [row for row in rows if row.get("target_type") == target_type.value]
-    if target is not None:
-        rows = [row for row in rows if row.get("target") == target]
-    if kind is not None:
-        rows = [row for row in rows if row.get("kind") == kind.value]
-    if sentiment is not None:
-        rows = [row for row in rows if row.get("sentiment") == sentiment.value]
-    if from_minute is not None:
-        rows = [row for row in rows if int(row.get("start_minute", 0)) >= from_minute]
-    if to_minute is not None:
-        rows = [row for row in rows if int(row.get("start_minute", 0)) <= to_minute]
-    return rows
+    try:
+        manager.get_run(run_id)
+        return manager.store.read_events(
+            run_id,
+            target_type=target_type.value if target_type is not None else None,
+            target=target,
+            kind=kind.value if kind is not None else None,
+            sentiment=sentiment.value if sentiment is not None else None,
+            from_minute=from_minute,
+            to_minute=to_minute,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Run not found") from exc
 
 
 @router.get("/runs/{run_id}/regimes", response_model=list[RegimeSegment])
 async def get_regimes(run_id: str) -> list[dict]:
-    return manager.store.read_regimes(run_id)
+    try:
+        manager.get_run(run_id)
+        return manager.store.read_regimes(run_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Run not found") from exc
 
 
-def _filter_history(
-    rows: list[dict],
-    from_time: datetime | None,
-    to_time: datetime | None,
-    interval: str,
-    limit: int | None,
-) -> list[dict]:
-    filtered = rows
-    if from_time:
-        filtered = [row for row in filtered if datetime.fromisoformat(row["sim_time"]) >= from_time]
-    if to_time:
-        filtered = [row for row in filtered if datetime.fromisoformat(row["sim_time"]) <= to_time]
-    stride = {"minute": 1, "5m": 5, "hour": 60, "day": 390}.get(interval, 1)
-    if stride > 1:
-        filtered = [row for row in filtered if int(row["minute_index"]) % stride == 0]
-    if limit:
-        filtered = filtered[-limit:]
-    return filtered
+@router.get("/runs/{run_id}/replay-frame")
+async def get_replay_frame(
+    run_id: str,
+    cursor: int = Query(default=0, ge=0),
+    interval: str = "minute",
+    symbols: str | None = None,
+) -> dict:
+    _validate_interval(interval)
+    selected_symbols = [symbol.strip() for symbol in symbols.split(",") if symbol.strip()] if symbols else None
+    try:
+        metadata = manager.get_run(run_id)
+        if interval not in AGGREGATE_INTERVALS and not metadata.minute_stock_history and selected_symbols:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "stock_minute_history_unavailable",
+                    "message": "Stock minute replay is unavailable for this run. Use interval=hour or interval=day.",
+                    "storage_mode": metadata.storage_mode.value,
+                    "available_intervals": ["hour", "day"],
+                },
+            )
+        return manager.store.read_replay_frame(run_id, cursor=cursor, interval=interval, symbols=selected_symbols)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Run not found") from exc
+
+
+def _validate_interval(interval: str) -> None:
+    if interval not in HISTORY_INTERVALS:
+        raise HTTPException(status_code=422, detail=f"Unsupported interval {interval!r}")
+
+
+def _history_time(value: datetime | None) -> str | None:
+    if value is None:
+        return None
+    if value.tzinfo is not None:
+        value = value.replace(tzinfo=None)
+    return value.isoformat()

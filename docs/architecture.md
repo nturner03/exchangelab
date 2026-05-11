@@ -44,7 +44,7 @@ React WebUI
 FastAPI backend
   -> RunManager
   -> SimulationEngine per active run
-  -> RunStore writing local JSONL files
+  -> RunStore writing local SQLite history
 ```
 
 The app is intentionally local and in-process. There is no external database server, message broker, worker service, auth layer, or deployment configuration.

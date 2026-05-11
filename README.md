@@ -4,6 +4,8 @@ ExchangeLab is a local, personal-scale synthetic stock market simulation prototy
 
 ## Development
 
+On WSL/Debian Python, avoid installing `uv` system-wide with `pip install uv`; the system Python may reject it as an externally managed environment. Use a standalone `uv` install or `pipx install uv`. If `uv` is only available from this project's `.venv`, the backend script will bootstrap its own tool copy under `.uv-bootstrap/` before recreating `.venv`.
+
 Run the backend:
 
 ```bash

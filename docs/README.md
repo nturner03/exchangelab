@@ -1,6 +1,6 @@
 # ExchangeLab Documentation
 
-ExchangeLab is a local WebUI-first synthetic stock market simulation prototype. The current implementation includes a FastAPI backend, a React/Vite frontend, an in-process simulation runner, and local JSONL run storage under `data/runs/`.
+ExchangeLab is a local WebUI-first synthetic stock market simulation prototype. The current implementation includes a FastAPI backend, a React/Vite frontend, an in-process simulation runner, and local SQLite run storage under `data/runs/`.
 
 The browser is the primary product surface. CLI scripts exist to start development servers, run tests, and benchmark the simulation, but users create, control, inspect, and revisit runs through the WebUI.
 
@@ -36,6 +36,6 @@ ExchangeLab remains a personal-scale prototype:
 
 - One local backend process owns active runs.
 - There is no auth, account system, worker queue, cloud deployment, or external market data integration.
-- Time-series storage is JSONL, not SQLite or Parquet.
-- Saved-run history reads are simple file scans with lightweight filtering and stride-based downsampling.
+- Time-series storage is local SQLite, not an external database service.
+- Saved-run history reads still need fuller SQL pushdown and frontend storage-mode handling.
 - The frontend has no automated test suite yet.

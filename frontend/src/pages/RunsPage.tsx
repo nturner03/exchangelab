@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BarChart3, History, Play } from "lucide-react";
+import { BarChart3, History, Play, Trash2 } from "lucide-react";
 import { api } from "../api/client";
 import type { RegimeName, RunConfig, RunMetadata, Speed } from "../api/types";
 
@@ -22,7 +22,12 @@ interface RunsPageProps {
 export function RunsPage({ onOpenLive, onOpenAnalysis }: RunsPageProps) {
   const [runs, setRuns] = useState<RunMetadata[]>([]);
   const [config, setConfig] = useState<RunConfig>(defaultConfig);
+  const [confirmExtreme, setConfirmExtreme] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const selectedMode = storageModeForDays(config.simulated_days);
+  const isExtreme = selectedMode === "extreme_long";
 
   useEffect(() => {
     api.listRuns().then(setRuns).catch((err) => setError(String(err)));
@@ -31,10 +36,29 @@ export function RunsPage({ onOpenLive, onOpenAnalysis }: RunsPageProps) {
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setError(null);
+    if (isExtreme && !confirmExtreme) {
+      setError("Confirm Extreme Long Mode before starting this run.");
+      return;
+    }
     try {
       const run = await api.createRun(config);
       setRuns((current) => [run, ...current]);
       onOpenLive(run.run_id);
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function deleteRun(run: RunMetadata) {
+    if (pendingDelete !== run.run_id) {
+      setPendingDelete(run.run_id);
+      return;
+    }
+    setError(null);
+    try {
+      await api.deleteRun(run.run_id);
+      setRuns((current) => current.filter((item) => item.run_id !== run.run_id));
+      setPendingDelete(null);
     } catch (err) {
       setError(String(err));
     }
@@ -75,9 +99,12 @@ export function RunsPage({ onOpenLive, onOpenAnalysis }: RunsPageProps) {
             <input
               type="number"
               min={1}
-              max={252}
+              max={25200}
               value={config.simulated_days}
-              onChange={(event) => setConfig({ ...config, simulated_days: Number(event.target.value) })}
+              onChange={(event) => {
+                setConfirmExtreme(false);
+                setConfig({ ...config, simulated_days: Number(event.target.value) });
+              }}
             />
           </label>
           <label>
@@ -120,6 +147,24 @@ export function RunsPage({ onOpenLive, onOpenAnalysis }: RunsPageProps) {
             />
             Start paused
           </label>
+          <div className="storage-callout">
+            <strong>{modeLabel(selectedMode)}</strong>
+            <span>
+              {isExtreme
+                ? "Hourly and daily stock history only. Market and sector minute history remain available."
+                : "Minute, hourly, and daily history for market, sectors, and stocks."}
+            </span>
+          </div>
+          {isExtreme && (
+            <label className="toggle-row confirm-row">
+              <input
+                type="checkbox"
+                checked={confirmExtreme}
+                onChange={(event) => setConfirmExtreme(event.target.checked)}
+              />
+              Confirm Extreme Long Mode
+            </label>
+          )}
           <button className="primary-button" type="submit">
             <Play size={17} />
             Start run
@@ -142,6 +187,8 @@ export function RunsPage({ onOpenLive, onOpenAnalysis }: RunsPageProps) {
               </div>
               <div className="run-meta">
                 <span>{run.status}</span>
+                <span>{modeLabel(run.storage_mode)}</span>
+                <span>{formatDays(run.config.simulated_days)}</span>
                 <span>
                   {run.minute_index}/{run.total_minutes}
                 </span>
@@ -155,6 +202,13 @@ export function RunsPage({ onOpenLive, onOpenAnalysis }: RunsPageProps) {
                 <button title="Inspect history" onClick={() => onOpenAnalysis(run.run_id)}>
                   <History size={17} />
                 </button>
+                <button
+                  className={pendingDelete === run.run_id ? "danger-button" : ""}
+                  title={pendingDelete === run.run_id ? "Confirm delete" : "Delete run"}
+                  onClick={() => deleteRun(run)}
+                >
+                  <Trash2 size={17} />
+                </button>
               </div>
             </article>
           ))}
@@ -163,4 +217,17 @@ export function RunsPage({ onOpenLive, onOpenAnalysis }: RunsPageProps) {
       </section>
     </main>
   );
+}
+
+function storageModeForDays(days: number) {
+  return days > 2520 ? "extreme_long" : "full_minute";
+}
+
+function modeLabel(mode: string) {
+  return mode === "extreme_long" ? "Extreme Long Mode" : "Full Minute";
+}
+
+function formatDays(days: number) {
+  const years = days / 252;
+  return years >= 1 ? `${days.toLocaleString()} days (${years.toFixed(1)}y)` : `${days} days`;
 }

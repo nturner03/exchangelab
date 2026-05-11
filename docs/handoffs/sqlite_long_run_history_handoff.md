@@ -1,6 +1,6 @@
 # SQLite Long-Run History Handoff
 
-Last assessed: 2026-04-28
+Last assessed: 2026-04-29
 
 ## Purpose
 
@@ -41,15 +41,11 @@ Anything above 10 trading years must use Extreme Long Mode automatically.
 
 ## Current State
 
-The current run store writes JSONL files under `data/runs/{run_id}/`:
+The current run store writes SQLite history under `data/runs/{run_id}/`:
 
 ```text
 metadata.json
-market.jsonl
-sectors.jsonl
-stocks.jsonl
-events.jsonl
-regimes.jsonl
+history.sqlite
 summary.json
 ```
 
@@ -66,16 +62,82 @@ Important files:
 
 Current limitations:
 
-- `RunConfig.simulated_days` is capped at 252.
 - The WebUI days input is capped at 252.
-- History endpoints call `RunStore.read_jsonl`, which loads entire files into memory before filtering.
-- Single-symbol stock history currently scans the whole stock file.
-- Summary finalization reads all market and stock rows into memory.
+- History endpoints have only been lightly wired to SQLite query methods and still need full range/filter pushdown for `from` and `to`.
 - The saved-run analysis page only requests limited minute rows and does not communicate long-run storage mode.
 
 ## Implementation Strategy
 
 Keep the public REST/WebSocket shapes stable. Replace the physical storage and read implementation behind the run store.
+
+### Progress Update: 2026-04-29
+
+Implementation strategy steps 1 through 5 have been implemented in the backend.
+
+Completed:
+
+- Added `StorageMode` to `backend/exchangelab/simulation/models.py`.
+- Raised backend `RunConfig.simulated_days` validation from 252 to 25,200 days.
+- Added persisted run metadata fields:
+  - `storage_mode`
+  - `available_intervals`
+  - `minute_stock_history`
+- Updated `RunManager.create_run` to choose storage mode server-side:
+  - `full_minute` for `simulated_days <= 2,520`
+  - `extreme_long` for `simulated_days > 2,520`
+- Added `RunStore.append_steps(...)` and updated the max-speed run loop to batch storage writes per loop tick.
+- Replaced new-run JSONL history writing with per-run SQLite storage at:
+  - `data/runs/{run_id}/history.sqlite`
+- Kept `metadata.json` and `summary.json` as JSON files.
+- Removed legacy JSONL read/write compatibility. SQLite is now the only run-history backend.
+- Preserved/adapted the existing `RunStore` public methods, including:
+  - `append_step`
+  - `append_regimes`
+  - `read_regimes`
+  - `read_events`
+  - `list_stock_symbols`
+  - `load_summary`
+  - `finalize`
+- Added query-specific store methods for the next API phase:
+  - `read_market_history(...)`
+  - `read_sector_history(...)`
+  - `read_stock_history(...)`
+- Added SQLite schema for:
+  - dimensions: `sectors`, `symbols`
+  - run state: `run_info`
+  - minute history: `market_minute`, `sector_minute`, `stock_minute`
+  - hourly aggregates: `market_hourly`, `sector_hourly`, `stock_hourly`
+  - daily aggregates: `market_daily`, `sector_daily`, `stock_daily`
+  - sparse data: `events`, `regimes`
+- Full-minute mode stores market, sector, and stock minute rows.
+- Extreme Long Mode stores market and sector minute rows but skips `stock_minute` rows.
+- Both modes maintain stock symbols and write hourly/daily stock aggregates.
+- Aggregates are generated incrementally by `RunStore` and any open aggregate periods are flushed at finalization.
+- SQLite finalization no longer reads all stock minute rows into memory. Summary values are queried from SQLite and aggregate/dimension tables.
+- Added focused backend tests in `backend/tests/test_run_store.py` for:
+  - SQLite-backed full-minute persistence
+  - hourly/daily aggregate flush at finalization
+  - Extreme Long Mode skipping stock minute rows while preserving stock aggregates
+
+Verification performed in this shell:
+
+- `python3 -m py_compile backend/exchangelab/runs/store.py backend/exchangelab/runs/manager.py backend/exchangelab/simulation/models.py backend/exchangelab/api/routes.py backend/tests/test_run_store.py backend/tests/test_run_manager.py`
+
+Verification not performed:
+
+- `uv run pytest` could not run because `uv` is not installed in this shell.
+- `python3 -m pytest` could not run because the system Python lacks `pytest` and `pydantic`, and `pip` is also unavailable.
+
+Important remaining work for the next agent:
+
+- Steps 6 through 8 are still pending.
+- The REST history endpoints now call query-specific store methods, but `from` and `to` are still applied after the SQL read. Finish pushing those filters into SQL.
+- The API does not yet expose a history-capabilities endpoint.
+- `interval=hour` and `interval=day` endpoint reads are backed by aggregate store methods, but need API-level validation and tests.
+- Extreme Long Mode stock minute-history API requests do not yet return a structured unsupported response; they currently return an empty list from `stock_minute`.
+- The optional/suggested `stock_daily_rankings` table has not been added yet.
+- The frontend still has the 252-day creation cap and does not display storage mode or aggregate interval availability.
+- Replay APIs/views are not implemented.
 
 Recommended high-level steps:
 
@@ -128,13 +190,9 @@ data/runs/{run_id}/history.sqlite
 data/runs/{run_id}/summary.json
 ```
 
-It is acceptable to keep `metadata.json` and `summary.json` as JSON files for easy inspection and backward compatibility with the run list. The SQLite database should own all time-series history, dimensions, events, regimes, and aggregate artifacts.
+It is acceptable to keep `metadata.json` and `summary.json` as JSON files for easy inspection and compatibility with the run list. The SQLite database should own all time-series history, dimensions, events, regimes, and aggregate artifacts.
 
-During migration, the store may support both formats:
-
-- New runs write SQLite.
-- Existing JSONL runs remain readable through a legacy path.
-- A JSONL-to-SQLite migration command can come later.
+Legacy JSONL support has been removed. There are no saved runs that require migration.
 
 ## Suggested SQLite Schema
 
@@ -468,7 +526,7 @@ DELETE /api/runs/{run_id}
 
 Delete behavior:
 
-- Deleting a terminal run should remove the whole `data/runs/{run_id}` directory, including `history.sqlite`, `metadata.json`, `summary.json`, SQLite WAL/SHM files, and any legacy JSONL files.
+- Deleting a terminal run should remove the whole `data/runs/{run_id}` directory, including `history.sqlite`, `metadata.json`, `summary.json`, and SQLite WAL/SHM files.
 - Deleting an active run should first transition it out of the active manager safely: stop the task, close/flush SQLite resources, remove active snapshots, and then delete the run directory.
 - The endpoint should return 404 if the run does not exist.
 - The endpoint should be idempotent after a successful delete from the WebUI perspective: once the delete succeeds, the run should disappear from the run list and no history endpoints should return data for it.
@@ -628,10 +686,8 @@ Backend tests:
 - `interval=hour` and `interval=day` use aggregate tables.
 - `from`, `to`, `limit`, and symbol filters are pushed down and return correct rows.
 - Summary finalization does not require full stock-history scans.
-- Existing JSONL runs either remain readable or fail with a clear unsupported/migration response, depending on the chosen compatibility path.
 - `DELETE /api/runs/{run_id}` removes SQLite-backed terminal runs from disk.
 - Delete closes any active SQLite connection and removes `history.sqlite`, `history.sqlite-wal`, and `history.sqlite-shm`.
-- Delete works for legacy JSONL run directories through the same run-directory removal path.
 - Deleting an active run either safely stops and deletes it or returns a clear conflict response; implement one policy and test it.
 - Deleted runs no longer appear in `GET /api/runs`, and subsequent history reads return 404.
 
@@ -647,7 +703,7 @@ Frontend tests:
 
 Benchmark checks:
 
-- Add or extend a benchmark that compares JSONL and SQLite for:
+- Add or extend a benchmark for SQLite-backed runs:
   - 40 stocks, 252 days
   - 40 stocks, 2,520 days if runtime is acceptable
   - 200 stocks, at least 252 days
@@ -662,24 +718,9 @@ Keep long benchmarks optional, not part of normal tests.
 
 ## Migration And Compatibility
 
-Do not require immediate migration of existing `data/runs` JSONL directories.
+No migration path is needed. Legacy JSONL persistence has been removed, and future runs should all use `history.sqlite`.
 
-Recommended compatibility path:
-
-1. Add a storage format marker to metadata for new runs:
-   - `history_format = "sqlite"`
-   - `storage_mode = "full_minute" | "extreme_long"`
-2. When metadata has no marker, treat the run as legacy JSONL.
-3. Keep legacy JSONL read support until the UI can show old runs or a migration script exists.
-4. Add a later script:
-
-```text
-scripts/migrate_run_history.py data/runs/{run_id}
-```
-
-This script can convert old JSONL runs into `history.sqlite`.
-
-Run deletion should not require migration first. The delete implementation should remove the run directory regardless of whether the contents are legacy JSONL or SQLite.
+Run deletion should remove the run directory and SQLite sidecar files directly.
 
 ## Guardrails
 

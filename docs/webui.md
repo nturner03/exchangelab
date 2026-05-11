@@ -28,10 +28,12 @@ The app has three views:
 - Run list loaded from `GET /api/runs`.
 - Create-run form.
 - Inputs for name, seed, stock count, days, starting regime, speed, events enabled, and start paused.
+- Storage-mode preview and confirmation for Extreme Long Mode runs.
 - Navigation to live view for active runs.
 - Navigation to analysis view for all runs.
+- Run deletion with a confirmation click.
 
-The page does not currently provide run deletion, duplicate-run creation, saved presets, or validation messaging beyond backend errors.
+The page does not currently provide duplicate-run creation, saved presets, or validation messaging beyond backend errors.
 
 ## Live Run Page
 
@@ -59,6 +61,7 @@ The page opens `WS /ws/runs/{run_id}/live` and keeps bounded in-memory chart buf
 - Stock selector and selected stock price chart.
 - Event table.
 - Regime timeline.
+- Storage capabilities, interval selection, and a persisted replay panel.
 
 The analysis view is separate from live streaming. It does not depend on WebSocket replay or live chart buffers.
 

@@ -1,7 +1,10 @@
 import type {
+  HistoryCapabilities,
+  HistoryInterval,
   MarketPoint,
   MarketSnapshot,
   RegimeSegment,
+  ReplayFrame,
   RunConfig,
   RunMetadata,
   RunSummary,
@@ -18,9 +21,23 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!response.ok) {
     const detail = await response.text();
-    throw new Error(detail || response.statusText);
+    let message = detail || response.statusText;
+    try {
+      const parsed = JSON.parse(detail);
+      message = typeof parsed.detail === "string" ? parsed.detail : parsed.detail?.message || message;
+    } catch {
+      // Keep the raw response text when the backend did not return JSON.
+    }
+    throw new Error(message);
   }
+  if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
+}
+
+function historyQuery(limit: number, interval?: HistoryInterval) {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (interval) params.set("interval", interval);
+  return params.toString();
 }
 
 export const api = {
@@ -37,14 +54,22 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ speed })
     }),
+  deleteRun: (runId: string) => request<void>(`/api/runs/${runId}`, { method: "DELETE" }),
   getSummary: (runId: string) => request<RunSummary>(`/api/runs/${runId}/summary`),
-  getMarketHistory: (runId: string, limit = 1500) =>
-    request<MarketPoint[]>(`/api/runs/${runId}/market-history?limit=${limit}`),
-  getSectorHistory: (runId: string, limit = 5000) =>
-    request<SectorPoint[]>(`/api/runs/${runId}/sector-history?limit=${limit}`),
+  getHistoryCapabilities: (runId: string) =>
+    request<HistoryCapabilities>(`/api/runs/${runId}/history-capabilities`),
+  getMarketHistory: (runId: string, limit = 1500, interval?: HistoryInterval) =>
+    request<MarketPoint[]>(`/api/runs/${runId}/market-history?${historyQuery(limit, interval)}`),
+  getSectorHistory: (runId: string, limit = 5000, interval?: HistoryInterval) =>
+    request<SectorPoint[]>(`/api/runs/${runId}/sector-history?${historyQuery(limit, interval)}`),
   getStocks: (runId: string) => request<string[]>(`/api/runs/${runId}/stocks`),
-  getStockHistory: (runId: string, symbol: string, limit = 1500) =>
-    request<StockPoint[]>(`/api/runs/${runId}/stocks/${symbol}/history?limit=${limit}`),
+  getStockHistory: (runId: string, symbol: string, limit = 1500, interval?: HistoryInterval) =>
+    request<StockPoint[]>(`/api/runs/${runId}/stocks/${symbol}/history?${historyQuery(limit, interval)}`),
   getEvents: (runId: string) => request<SimulationEvent[]>(`/api/runs/${runId}/events`),
-  getRegimes: (runId: string) => request<RegimeSegment[]>(`/api/runs/${runId}/regimes`)
+  getRegimes: (runId: string) => request<RegimeSegment[]>(`/api/runs/${runId}/regimes`),
+  getReplayFrame: (runId: string, cursor: number, interval: HistoryInterval, symbols: string[]) => {
+    const params = new URLSearchParams({ cursor: String(cursor), interval });
+    if (symbols.length) params.set("symbols", symbols.join(","));
+    return request<ReplayFrame>(`/api/runs/${runId}/replay-frame?${params.toString()}`);
+  }
 };

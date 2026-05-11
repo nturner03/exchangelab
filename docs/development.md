@@ -6,6 +6,8 @@
 - `uv` for backend dependency management.
 - Node.js and npm for the WebUI.
 
+On WSL or other Debian/Ubuntu Python installs, `pip install uv` may fail outside a virtual environment because the system Python is externally managed. Prefer a standalone `uv` install or `pipx install uv`. If `uv` is only installed inside this project's `.venv`, `./scripts/run-backend.sh` will ignore that copy and bootstrap a private tool copy into `.uv-bootstrap/` so `uv sync` can safely recreate `.venv`.
+
 ## Install Backend Dependencies
 
 ```bash
@@ -13,6 +15,8 @@ uv sync
 ```
 
 Backend dependencies are declared in `pyproject.toml`. The backend package is loaded from `backend/`.
+
+Do not install `uv` into the project `.venv` as the only available `uv` executable. `uv sync` owns and may recreate `.venv`, so the backend script needs `uv` to live outside that environment.
 
 ## Run The Backend
 
@@ -68,7 +72,13 @@ NPM_INSTALL=1 ./scripts/run-frontend.sh
 uv run pytest
 ```
 
-The current automated test suite is backend-only and lives in `backend/tests/`. It covers simulation determinism, event and regime behavior, run lifecycle behavior, and JSONL persistence.
+If pytest crashes in WSL while cleaning up temporary capture files, run it with Linux temp paths:
+
+```bash
+TMPDIR=/tmp TMP=/tmp TEMP=/tmp uv run pytest
+```
+
+The current automated test suite is backend-only and lives in `backend/tests/`. It covers simulation determinism, event and regime behavior, run lifecycle behavior, and SQLite persistence.
 
 ## Build The WebUI
 
@@ -85,4 +95,4 @@ The Vite development server proxies `/api` and `/ws` to the configured backend t
 uv run python scripts/benchmark_simulation.py
 ```
 
-The benchmark compares engine-only throughput against engine plus JSONL persistence for several stock-count and day-count combinations.
+The benchmark compares engine-only throughput against engine plus persisted storage for several stock-count and day-count combinations.

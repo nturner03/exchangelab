@@ -16,27 +16,34 @@ Each run directory contains:
 
 ```text
 metadata.json
-market.jsonl
-sectors.jsonl
-stocks.jsonl
-events.jsonl
-regimes.jsonl
+history.sqlite
 summary.json
 ```
 
-`summary.json` is written when a run is finalized. If it is missing, the summary endpoint can derive a summary from the JSONL files.
+`metadata.json` keeps the run list fast and easy to inspect. `summary.json` is written when a run is finalized. If it is missing, the summary endpoint derives summary values from `history.sqlite`.
 
-## JSONL Rows
+## SQLite History
 
-`market.jsonl` contains one row per simulated minute.
+`history.sqlite` owns persisted time-series history, dimensions, events, regimes, and aggregate artifacts.
 
-`sectors.jsonl` contains one row per sector per simulated minute.
+Core tables include:
 
-`stocks.jsonl` contains one row per stock per simulated minute.
+- `sectors` and `symbols` for repeated dimension strings.
+- `market_minute`, `sector_minute`, and `stock_minute` for full-minute runs.
+- `market_hourly`, `sector_hourly`, and `stock_hourly` for aggregate history.
+- `market_daily`, `sector_daily`, and `stock_daily` for aggregate history.
+- `events` for generated simulation events.
+- `regimes` for regime segments.
+- `run_info` for storage-side run state.
 
-`events.jsonl` contains newly generated event rows.
+## Storage Modes
 
-`regimes.jsonl` contains regime segments. The store normalizes reads by keeping the latest row for each `start_minute`, because a segment can be written first as open and later as closed.
+Runs use one of two storage modes:
+
+- `full_minute`: runs up to 2,520 simulated days. Stores market, sector, and stock minute rows plus hourly and daily aggregates.
+- `extreme_long`: runs above 2,520 simulated days. Stores market and sector minute rows, skips all-stock minute rows, and stores hourly and daily stock aggregates.
+
+The backend chooses the storage mode when creating the run.
 
 ## Metadata
 
@@ -48,15 +55,10 @@ summary.json
 - Created, updated, and completed timestamps.
 - Current minute index.
 - Total expected minutes.
+- Storage mode and available intervals.
+- Whether stock minute history is available.
 - Summary payload when finalized.
 
 ## Current Limitations
 
-- There is no SQLite metadata database yet.
-- There is no Parquet or compressed time-series store yet.
-- Historical reads parse JSONL files into memory and then filter.
-- Single-symbol history scans the full stock JSONL file.
-- There is no WebUI delete action for run directories.
-- There is no migration layer for persisted run formats.
-
-These limitations are acceptable for the current personal-scale prototype but are the main storage pressure points for longer runs.
+- There is no migration path for older pre-SQLite run directories.

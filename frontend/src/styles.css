@@ -160,6 +160,27 @@ th {
   border-color: #2f6f5e;
 }
 
+.danger-button {
+  border-color: #b91c1c;
+  color: #b91c1c;
+}
+
+.storage-callout {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 4px;
+  border: 1px solid #d8d0c4;
+  border-radius: 8px;
+  background: #fffdf8;
+  padding: 10px;
+}
+
+.storage-callout span,
+.confirm-row {
+  color: #73685b;
+  font-size: 12px;
+}
+
 .run-list {
   display: grid;
   gap: 10px;
@@ -309,6 +330,42 @@ th {
   margin-bottom: 14px;
 }
 
+.analysis-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.analysis-tools > div {
+  display: grid;
+  min-width: 220px;
+  gap: 6px;
+}
+
+.replay-panel {
+  display: grid;
+  gap: 12px;
+}
+
+.replay-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.replay-controls button {
+  width: 38px;
+  min-width: 38px;
+  padding: 0;
+}
+
+.replay-summary {
+  grid-template-columns: repeat(4, minmax(120px, 1fr));
+  margin-bottom: 0;
+}
+
 .regime-row {
   display: grid;
   grid-template-columns: 1fr auto auto auto;
@@ -341,9 +398,13 @@ th {
   }
 
   .control-strip,
-  .run-row {
-    grid-template-columns: 1fr;
+  .run-row,
+  .analysis-tools {
     align-items: stretch;
+  }
+
+  .analysis-tools {
+    flex-direction: column;
   }
 
   .snapshot-strip,

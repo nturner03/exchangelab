@@ -33,6 +33,10 @@ Returns all known active and persisted runs, newest first.
 
 Returns metadata for an active or persisted run.
 
+### `DELETE /api/runs/{run_id}`
+
+Stops and removes an active or persisted run, then deletes its local run directory including SQLite files.
+
 ### `POST /api/runs/{run_id}/pause`
 
 Pauses a running active run. Invalid statuses return `409`.
@@ -67,6 +71,10 @@ These endpoints read persisted files through `RunStore`. They do not require an 
 
 Returns `RunSummary`. If `summary.json` does not exist yet, the backend derives the summary from persisted rows.
 
+### `GET /api/runs/{run_id}/history-capabilities`
+
+Returns storage mode, available market/sector/stock intervals, and replay support for the run.
+
 ### `GET /api/runs/{run_id}/market-history`
 
 Returns market history rows.
@@ -90,6 +98,8 @@ Returns sorted stock symbols present in stored stock history.
 
 Returns history for one symbol. Supports the same range and interval parameters as market history, with `limit` capped at `5000`.
 
+For Extreme Long Mode runs, stock `interval=minute` and `interval=5m` requests return `409` with a structured detail. Use `interval=hour` or `interval=day` for stock history.
+
 ### `GET /api/runs/{run_id}/events`
 
 Returns persisted events.
@@ -106,6 +116,16 @@ Optional filters:
 ### `GET /api/runs/{run_id}/regimes`
 
 Returns normalized regime segments, deduplicated by `start_minute`.
+
+### `GET /api/runs/{run_id}/replay-frame`
+
+Returns a persisted replay frame at or before the requested cursor.
+
+Query parameters:
+
+- `cursor`: minute, hour, or day cursor depending on `interval`.
+- `interval`: `minute`, `5m`, `hour`, or `day`.
+- `symbols`: optional comma-separated stock symbols.
 
 ## Live WebSocket
 

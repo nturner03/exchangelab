@@ -8,6 +8,8 @@ export type RunStatus =
   | "failed";
 
 export type Speed = "1x" | "10x" | "100x" | "max";
+export type StorageMode = "full_minute" | "extreme_long";
+export type HistoryInterval = "minute" | "5m" | "hour" | "day";
 export type RegimeName =
   | "normal"
   | "boom"
@@ -37,7 +39,10 @@ export interface RunMetadata {
   completed_at: string | null;
   minute_index: number;
   total_minutes: number;
-  summary: Record<string, string | number> | null;
+  storage_mode: StorageMode;
+  available_intervals: HistoryInterval[];
+  minute_stock_history: boolean;
+  summary: Record<string, string | number | boolean | null> | null;
 }
 
 export interface MarketPoint {
@@ -138,4 +143,31 @@ export interface RunSummary {
   worst_symbol: string | null;
   event_count: number;
   regime_change_count: number;
+  storage_mode: StorageMode;
+}
+
+export interface HistoryCapabilities {
+  run_id: string;
+  storage_mode: StorageMode;
+  simulated_days: number;
+  available_intervals: {
+    market: HistoryInterval[];
+    sectors: HistoryInterval[];
+    stocks: HistoryInterval[];
+  };
+  minute_stock_history: boolean;
+  replay: Record<HistoryInterval, boolean>;
+}
+
+export interface ReplayFrame {
+  run_id: string;
+  cursor: number;
+  interval: HistoryInterval;
+  market: MarketPoint | null;
+  sectors: SectorPoint[];
+  stocks: StockPoint[];
+  events: SimulationEvent[];
+  regime: RegimeSegment | null;
+  storage_mode: StorageMode;
+  minute_stock_history: boolean;
 }

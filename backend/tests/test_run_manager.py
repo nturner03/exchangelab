@@ -21,7 +21,7 @@ async def test_paused_run_does_not_advance_until_step(tmp_path) -> None:
 
     assert snapshot.minute_index == 1
     assert manager.get_run(metadata.run_id).minute_index == 1
-    assert len(manager.store.read_jsonl(metadata.run_id, "market.jsonl")) == 1
+    assert len(manager.store.read_market_history(metadata.run_id)) == 1
 
     stopped = await manager.stop(metadata.run_id)
     assert stopped.status == RunStatus.STOPPED
@@ -69,3 +69,17 @@ async def test_running_run_completes_without_stop(tmp_path) -> None:
     assert manager.store.read_regimes(metadata.run_id)[-1]["end_minute"] == completed.total_minutes
     assert latest_snapshot is not None
     assert latest_snapshot.status == RunStatus.COMPLETED
+
+
+@pytest.mark.asyncio
+async def test_delete_active_run_removes_persisted_files(tmp_path) -> None:
+    manager = RunManager(RunStore(tmp_path))
+    config = RunConfig(seed=4, stock_count=8, simulated_days=1, speed=Speed.ONE_X)
+
+    metadata = await manager.create_run(config)
+    await asyncio.sleep(0.02)
+    await manager.delete_run(metadata.run_id)
+
+    assert not (tmp_path / metadata.run_id).exists()
+    with pytest.raises(FileNotFoundError):
+        manager.get_run(metadata.run_id)
